@@ -1,18 +1,22 @@
 //! Meika-256 Engine v0.1
 //! Public API is frozen.
 
-mod aeswrap;
 mod keyderivation;
 mod meika;
+mod v2;
 
 use std::io::{Read, Write};
-use anyhow::{Result, ensure};
+use anyhow::{Result, ensure, anyhow};
 use zeroize::Zeroize;
 
-use aeswrap::{aes_encrypt, aes_decrypt};
 use keyderivation::{derive_keys, generate_salt};
 use meika::Meika256;
 
+// ✅ IMPORTANT: import AES functions from crypto module
+use crate::v2::crypto::{aes_encrypt, aes_decrypt};
+
+// ✅ NEW EXPORTS
+pub use v2::api::{encrypt_v2, decrypt_v2};
 
 pub const MAGIC: &[u8; 8] = b"MEIKA256";
 pub const VERSION: u8 = 1;
@@ -53,7 +57,11 @@ pub fn decrypt_file(data: &[u8], password: &str) -> Result<Vec<u8>> {
     ensure!(data[8] == VERSION, "Unsupported version");
 
     let salt = &data[9..25];
-    let nonce: &[u8; 12] = (&data[25..37]).try_into().unwrap();
+
+    let nonce: &[u8; 12] = (&data[25..37])
+        .try_into()
+        .map_err(|_| anyhow!("Invalid nonce"))?;
+
     let ciphertext = &data[37..];
 
     let keys = derive_keys(password, salt)?;
@@ -104,6 +112,7 @@ pub fn encrypt_stream<R: Read, W: Write>(
         chunk.extend_from_slice(&buffer[..read]);
 
         meika.transform_forward(&mut chunk);
+
         let encrypted = aes_encrypt(&keys.aes_key, &chunk)?;
 
         writer.write_all(&encrypted.nonce)?;
@@ -152,6 +161,7 @@ pub fn decrypt_stream<R: Read, W: Write>(
         reader.read_exact(&mut ciphertext)?;
 
         let mut decrypted = aes_decrypt(&keys.aes_key, &nonce, &ciphertext)?;
+
         meika.transform_inverse(&mut decrypted);
 
         ensure!(

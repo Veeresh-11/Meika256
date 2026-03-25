@@ -9,6 +9,7 @@ pub struct Meika256 {
 }
 
 impl Meika256 {
+    /// Create a new Meika256 instance with a 256-bit key
     pub fn new(key: [u8; 32]) -> Self {
         Self { key }
     }
@@ -27,26 +28,34 @@ impl Meika256 {
         }
     }
 
+    /// One forward round
     fn round_forward(&self, data: &mut [u8], round: usize) {
-        let k = self.key[round & 31];
+        let key_len = self.key.len();
+        let k = self.key[round % key_len];
 
         for i in 0..data.len() {
-            let idx = (i + round) & 31;
+            let idx = (i + round) % key_len;
+
             data[i] = data[i].wrapping_add(k);
             data[i] ^= self.key[idx];
             data[i] = data[i].rotate_left(3);
         }
 
-        data.reverse();
+        // Lightweight diffusion (faster than reverse)
+        data.rotate_left(1);
     }
 
+    /// One inverse round
     fn round_inverse(&self, data: &mut [u8], round: usize) {
-        let k = self.key[round & 31];
+        let key_len = self.key.len();
+        let k = self.key[round % key_len];
 
-        data.reverse();
+        // Reverse diffusion
+        data.rotate_right(1);
 
         for i in 0..data.len() {
-            let idx = (i + round) & 31;
+            let idx = (i + round) % key_len;
+
             data[i] = data[i].rotate_right(3);
             data[i] ^= self.key[idx];
             data[i] = data[i].wrapping_sub(k);
