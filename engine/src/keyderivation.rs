@@ -7,7 +7,7 @@ use rand::RngCore;
 
 /// Struct holding derived sub-keys
 pub struct DerivedKeys {
-    pub meika_key: [u8; 32],
+    //pub meika_key: [u8; 32],
     pub aes_key: [u8; 32],
 }
 
@@ -57,7 +57,7 @@ pub fn derive_keys(password: &str, salt: &[u8]) -> Result<DerivedKeys> {
     master.zeroize();
 
     Ok(DerivedKeys {
-        meika_key,
+        //meika_key,
         aes_key,
     })
 }

@@ -2,24 +2,22 @@ use std::env;
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 
-use anyhow::{Result, Context};
-use log::{info, error};
+use anyhow::{Context, Result};
+use log::{error, info};
 
-use simplelog::{
-    TermLogger, LevelFilter, Config, TerminalMode, ColorChoice
-};
+use simplelog::{ColorChoice, Config, LevelFilter, TermLogger, TerminalMode};
 
+use meika256_lib::v2::context::IdentityContext;
+use meika256_lib::v2::keystore::KeyStore;
+use meika256_lib::v2::replay::ReplayStore;
 use meika256_lib::{
-    encrypt_file, decrypt_file,
-    encrypt_stream, decrypt_stream,
-    encrypt_v2, decrypt_v2,
+    decrypt_file, decrypt_stream, decrypt_v2, encrypt_file, encrypt_stream, encrypt_v2,
 };
 
 const STREAM_THRESHOLD: u64 = 10 * 1024 * 1024; // 10 MB
-const STREAM_CHUNK: usize = 64 * 1024;          // 64 KB
+const STREAM_CHUNK: usize = 64 * 1024; // 64 KB
 
 fn main() -> Result<()> {
-
     // ✅ Logger must be inside main
     TermLogger::init(
         LevelFilter::Info,
@@ -44,18 +42,23 @@ fn main() -> Result<()> {
     let output = &args[3];
     let password = &args[4];
 
-    let meta = std::fs::metadata(input)
-        .with_context(|| format!("Cannot read input file: {}", input))?;
+    let meta =
+        std::fs::metadata(input).with_context(|| format!("Cannot read input file: {}", input))?;
 
     let file_size = meta.len();
     info!("Processing {} ({} bytes)", input, file_size);
 
-    match mode.as_str() {
+    let context = IdentityContext {
+        user_id: "user1".into(),
+        device_id: "device1".into(),
+        session_id: "session1".into(),
+        policy_version: 1,
+    };
 
+    match mode.as_str() {
         // =======================
         // V1
         // =======================
-
         "encrypt" => {
             if file_size >= STREAM_THRESHOLD {
                 info!("Using streaming encryption (v1)");
@@ -87,18 +90,19 @@ fn main() -> Result<()> {
         // =======================
         // V2
         // =======================
-
         "encrypt-v2" => {
             info!("Using Meika v2 encryption");
             let data = std::fs::read(input)?;
-            let out = encrypt_v2(&data, password, None)?;
+            let out = encrypt_v2(&data, password, None, &context)?;
             std::fs::write(output, out)?;
         }
 
         "decrypt-v2" => {
             info!("Using Meika v2 decryption");
             let data = std::fs::read(input)?;
-            let out = decrypt_v2(&data, password, None)?;
+            let mut replay_store = ReplayStore::new(u64::MAX); // no expiry for CLI
+            let key_store = KeyStore::new(); // empty keystore for CLI 
+            let out = decrypt_v2(&data, password, &key_store, &mut replay_store, &context)?;
             std::fs::write(output, out)?;
         }
 

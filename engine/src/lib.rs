@@ -2,17 +2,15 @@
 //! Public API is frozen.
 
 mod keyderivation;
-mod meika;
-mod v2;
+pub mod v2;
 
 use std::io::{Read, Write};
 use anyhow::{Result, ensure, anyhow};
 use zeroize::Zeroize;
 
 use keyderivation::{derive_keys, generate_salt};
-use meika::Meika256;
 
-// ✅ IMPORTANT: import AES functions from crypto module
+// ✅ AES functions
 use crate::v2::crypto::{aes_encrypt, aes_decrypt};
 
 // ✅ NEW EXPORTS
@@ -23,7 +21,7 @@ pub const VERSION: u8 = 1;
 const PASSWORD_TAG: &[u8] = b"MEIKA_OK";
 
 /// =======================
-/// BUFFER MODE
+/// BUFFER MODE (v1)
 /// =======================
 
 pub fn encrypt_file(data: &[u8], password: &str) -> Result<Vec<u8>> {
@@ -34,9 +32,7 @@ pub fn encrypt_file(data: &[u8], password: &str) -> Result<Vec<u8>> {
     buffer.extend_from_slice(PASSWORD_TAG);
     buffer.extend_from_slice(data);
 
-    let meika = Meika256::new(keys.meika_key);
-    meika.transform_forward(&mut buffer);
-
+    // ✅ NO custom transform (REMOVED)
     let encrypted = aes_encrypt(&keys.aes_key, &buffer)?;
 
     buffer.zeroize();
@@ -66,10 +62,8 @@ pub fn decrypt_file(data: &[u8], password: &str) -> Result<Vec<u8>> {
 
     let keys = derive_keys(password, salt)?;
 
+    // ✅ NO custom transform (REMOVED)
     let mut decrypted = aes_decrypt(&keys.aes_key, nonce, ciphertext)?;
-
-    let meika = Meika256::new(keys.meika_key);
-    meika.transform_inverse(&mut decrypted);
 
     ensure!(
         decrypted.starts_with(PASSWORD_TAG),
@@ -81,7 +75,7 @@ pub fn decrypt_file(data: &[u8], password: &str) -> Result<Vec<u8>> {
 }
 
 /// =======================
-/// STREAMING MODE
+/// STREAMING MODE (v1)
 /// =======================
 
 pub fn encrypt_stream<R: Read, W: Write>(
@@ -92,7 +86,6 @@ pub fn encrypt_stream<R: Read, W: Write>(
 ) -> Result<()> {
     let salt = generate_salt();
     let keys = derive_keys(password, &salt)?;
-    let meika = Meika256::new(keys.meika_key);
 
     writer.write_all(MAGIC)?;
     writer.write_all(&[VERSION])?;
@@ -111,8 +104,7 @@ pub fn encrypt_stream<R: Read, W: Write>(
         chunk.extend_from_slice(PASSWORD_TAG);
         chunk.extend_from_slice(&buffer[..read]);
 
-        meika.transform_forward(&mut chunk);
-
+        // ✅ NO custom transform
         let encrypted = aes_encrypt(&keys.aes_key, &chunk)?;
 
         writer.write_all(&encrypted.nonce)?;
@@ -145,7 +137,6 @@ pub fn decrypt_stream<R: Read, W: Write>(
     reader.read_exact(&mut _chunk_size)?;
 
     let keys = derive_keys(password, &salt)?;
-    let meika = Meika256::new(keys.meika_key);
 
     loop {
         let mut nonce = [0u8; 12];
@@ -160,9 +151,8 @@ pub fn decrypt_stream<R: Read, W: Write>(
         let mut ciphertext = vec![0u8; len];
         reader.read_exact(&mut ciphertext)?;
 
-        let mut decrypted = aes_decrypt(&keys.aes_key, &nonce, &ciphertext)?;
-
-        meika.transform_inverse(&mut decrypted);
+        // ✅ NO custom transform
+        let  decrypted = aes_decrypt(&keys.aes_key, &nonce, &ciphertext)?;
 
         ensure!(
             decrypted.starts_with(PASSWORD_TAG),
